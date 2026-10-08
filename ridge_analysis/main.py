@@ -1,6 +1,6 @@
 import numpy as np
 from .shear import measure_shear
-from .io import RidgeSegmentCatalog, LensCatalog, SourceCatalog, RidgePointCatalog
+from .io import RidgeSegmentCatalog, LensCatalog, SourceCatalog, RidgePointCatalog, LensCatalog3D, RidgePointCatalog3D, RidgeSegmentCatalog3D
 from .config import DredgeConfig, SegmentationConfig, ShearConfig
 
 ###############################################################
@@ -65,6 +65,189 @@ def locate_ridge_points(dredge_config: DredgeConfig, comm) -> RidgePointCatalog:
         output = None
 
     return output
+
+def locate_ridge_points3d(dredge_config: DredgeConfig, comm) -> RidgePointCatalog3D:
+    import dredge3d
+
+    # In Dredge every rank needs the whole catalog, and the splitting is done
+    # over the mesh points. We could certainly improve this if needed by giving
+    # each rank only the lens catalog nearby its mesh points, but for now we
+    # just load the whole catalog on every rank.
+    lens_catalog = LensCatalog3D(dredge_config.lens_catalog_file)
+    lens_catalog.load(comm=comm, split_over_ranks=False)
+
+    coordinates = np.column_stack((lens_catalog.x, lens_catalog.y, lens_catalog.z)) ###x,y,z in Mpc
+
+    # Run the filament finder with the given configuration.
+    # This will save checkpoints to the specified directory, and resume from them if they exist,
+    # so be careful to delete them if you change the configuration and want to re-run in the
+    # same directory.
+    ridges, _, final_density = dredge3d.find_filaments(
+        coordinates,
+        comm=comm,
+        checkpoint_dir=dredge_config.checkpoint_dir,
+        resume=True,
+        seed=dredge_config.seed,
+        num_ridge_points=dredge_config.num_ridge_points,
+    )
+
+    if comm is None or comm.rank == 0:
+        output = RidgePointCatalog3D(dredge_config.ridge_point_file)
+        output.set_column("density", final_density)
+        output.set_column("x", ridges[:, 0])
+        output.set_column("y", ridges[:, 1])
+        output.set_column("z", ridges[:, 2])
+        output.save()
+    else:
+        output = None
+
+    return output
+
+def segment_ridges3d(segmentation_config: SegmentationConfig, comm) -> RidgeSegmentCatalog3D:
+    from .segmentation3d import build_mst, detect_branch_points, split_mst_at_branches, segment_filaments_with_dbscan, interpolate_segments
+
+    rank = comm.rank if comm is not None else 0
+    size = comm.size if comm is not None else 1
+
+    if rank == 0:
+        # Load the data from disk.
+        ridge_point_catalog = RidgePointCatalog3D(
+            segmentation_config.ridge_point_file
+        )
+        ridge_point_catalog.load()
+
+        # Apply density cut if specified.
+        if segmentation_config.density_percentile > 0.0:
+            ridge_point_catalog.apply_density_cut(
+                segmentation_config.density_percentile
+            )
+        
+        ridges = np.column_stack((ridge_point_catalog.x, ridge_point_catalog.y, ridge_point_catalog.z)) ###x,y,z in Mpc
+
+        if ridges.ndim != 2 or ridges.shape[1] != 3:
+            raise ValueError(
+                f"Expected 3D ridge coordinates with shape (N, 3), "
+                f"got {ridges.shape}"
+            )
+
+        # ------------------------------------------------------------------
+        # Initial segmentation
+        # ------------------------------------------------------------------
+        mst = build_mst(
+            ridges,
+            k=segmentation_config.mst_neighbours,
+        )
+
+        branch_points = detect_branch_points(mst)
+
+        filament_segments = split_mst_at_branches(
+            mst,
+            branch_points,
+        )
+
+        # filament_segments is a list of graphs.
+        filament_labels = segment_filaments_with_dbscan(
+            ridges,
+            filament_segments,
+        )
+
+        n_filament = len(filament_labels)
+
+        # ------------------------------------------------------------------
+        # Flatten the segmented ridges into output arrays.
+        # ------------------------------------------------------------------
+        final_nridge = sum(len(seg) for seg in filament_labels)
+
+        x_out = np.zeros(final_nridge, dtype=ridges.dtype)
+        y_out = np.zeros(final_nridge, dtype=ridges.dtype)
+        z_out = np.zeros(final_nridge, dtype=ridges.dtype)
+        ridge_id_out = np.zeros(final_nridge, dtype=int)
+
+        i = 0
+
+        for label, index in enumerate(filament_labels):
+            xyz_chunk = ridges[index]
+            chunk_n = len(index)
+
+            x_out[i:i + chunk_n] = xyz_chunk[:, 0]
+            y_out[i:i + chunk_n] = xyz_chunk[:, 1]
+            z_out[i:i + chunk_n] = xyz_chunk[:, 2]
+            ridge_id_out[i:i + chunk_n] = label
+
+            i += chunk_n
+
+    # If spline interpolation is disabled, only rank 0 needs to return
+    # the segmented catalog.
+    if rank > 0 and not segmentation_config.do_spline:
+        return
+
+    # ----------------------------------------------------------------------
+    # Broadcast the segmented 3D coordinates for spline interpolation.
+    # ----------------------------------------------------------------------
+    if size > 1 and segmentation_config.do_spline:
+        x_out = comm.bcast(
+            x_out if rank == 0 else None,
+            root=0,
+        )
+
+        y_out = comm.bcast(
+            y_out if rank == 0 else None,
+            root=0,
+        )
+
+        z_out = comm.bcast(
+            z_out if rank == 0 else None,
+            root=0,
+        )
+
+        ridge_id_out = comm.bcast(
+            ridge_id_out if rank == 0 else None,
+            root=0,
+        )
+
+        n_filament = comm.bcast(
+            n_filament if rank == 0 else None,
+            root=0,
+        )
+
+    # ----------------------------------------------------------------------
+    # Create the 3D output catalog.
+    # ----------------------------------------------------------------------
+    output = RidgeSegmentCatalog3D(
+        segmentation_config.ridge_file
+    )
+
+    output.metadata["n_filaments"] = n_filament
+
+    output.set_column("x", x_out)
+    output.set_column("y", y_out)
+    output.set_column("z", z_out)
+    output.set_column("ridge_id", ridge_id_out)
+
+    # ----------------------------------------------------------------------
+    # Optional 3D spline interpolation.
+    # ----------------------------------------------------------------------
+    if segmentation_config.do_spline:
+        if rank == 0:
+            print(
+                "Performing 3D spline interpolation on the segmented "
+                f"ridges with n_points = "
+                f"{segmentation_config.n_spline_points} "
+                f"on {size} processes"
+            )
+
+        output = interpolate_segments(
+            output,
+            n_points=segmentation_config.n_spline_points,
+            comm=comm,
+        )
+
+    # ----------------------------------------------------------------------
+    # Save only from rank 0.
+    # ----------------------------------------------------------------------
+    if rank == 0:
+        output.save()
+        return output
 
 
 def segment_ridges(segmentation_config: SegmentationConfig, comm) -> RidgeSegmentCatalog:

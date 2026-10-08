@@ -76,6 +76,45 @@ def locate_ridges(global_config, dredge_config):
         config = ridge_analysis.DredgeConfig(**config, **dredge_config)
         ridge_analysis.locate_ridge_points(config, comm=comm)
 
+def locate_ridges3d(global_config, dredge_config):
+    """
+    Locate ridge points from the lens catalogs in 3D positions.
+
+    Finds catalogs in the catalog_dir in the global configuration
+    and outputs to the ridge_dir.
+
+    Makes one ridge point file per lens_bin.
+
+    This is internally parallelized with MPI, so can be run with mpirun.
+
+    Parameters
+    ----------
+    global_config: dict
+        The global configuration dictionary, read from the YAML file. This is used to
+        get the directories and lists of bins.
+
+    dredge_config: dict
+        The configuration for the ridge point location step, read from the YAML file. This is used
+        to set parameters for the ridge point location, such as the number of ridge points to find, 
+        the random seed, etc.    
+    """
+    import mpi4py.MPI as MPI
+    catalog_dir = global_config["catalog_dir"]
+    ridge_dir = global_config["ridge_dir"]
+    bins = global_config["lens_bins"]
+    comm = MPI.COMM_WORLD
+
+    # Loop through lens bins making one config and ridge catalog for each one.
+    for b in bins:
+        config = {
+            "lens_catalog_file": f"{catalog_dir}/lens_catalog_3d_{b}.hdf5",
+            "ridge_point_file": f"{ridge_dir}/ridge_points_3d_{b}.hdf5",
+            "checkpoint_dir": f"{ridge_dir}/checkpoints_3d_{b}",
+        }
+    
+        config = ridge_analysis.DredgeConfig(**config, **dredge_config)
+        ridge_analysis.locate_ridge_points3d(config, comm=comm)
+
 
 def segment_ridges(global_config, segmentation_config):
     """
@@ -115,6 +154,45 @@ def segment_ridges(global_config, segmentation_config):
     
         config = ridge_analysis.SegmentationConfig(**config, **segmentation_config)
         ridge_analysis.segment_ridges(config, comm=comm)
+
+def segment_ridges3d(global_config, segmentation_config):
+    """
+    Segment ridge points into separate ridges.
+
+    Finds ridge point catalogs in the ridge_dir and outputs ridge segment catalogs
+    in the segment_dir, both specified in the global configuration.
+
+    The segmentation is split among processes by lens bin, but this
+    is not really necessary since the segmentation is very fast.
+    You can run this on a single process without MPI if you want.
+
+    Parameters
+    ----------
+    global_config: dict
+        The global configuration dictionary, read from the YAML file. This is used to
+        get the directories and lists of bins.
+
+    segmentation_config: dict
+        The configuration for the ridge segmentation step, read from the YAML file. This is used to
+        set parameters for the ridge segmentation, such as the minimum number of points in a ridge, 
+        the maximum distance between points, etc.
+    """
+    ridge_dir = global_config["ridge_dir"]
+    segment_dir = global_config["segment_dir"]
+    bins = global_config["lens_bins"]
+
+    import mpi4py.MPI as MPI
+    comm = MPI.COMM_WORLD
+
+    for b in bins:
+        
+        config = {
+            "ridge_point_file": f"{ridge_dir}/ridge_points_3d_{b}.hdf5",
+            "ridge_file": f"{segment_dir}/ridges_3d_{b}.hdf5",
+        }
+    
+        config = ridge_analysis.SegmentationConfig(**config, **segmentation_config)
+        ridge_analysis.segment_ridges3d(config, comm=comm)
 
 def plot(global_config, plot_config):
     """
@@ -219,10 +297,14 @@ def main(config_file, action):
         locate_ridges(config["global"], config["dredge"])
     elif action == "segment":
         segment_ridges(config["global"], config["segment"])
+    elif action == "segment3d":
+        segment_ridges3d(config["global"], config["segment"])
     elif action == "plot":
         plot(config["global"], config["plot"])
     elif action == "shear":
         shear(config["global"], config["shear"])
+    elif action == "dredge3d":
+        locate_ridges3d(config["global"], config["dredge"])
     else:
         raise ValueError(f"Unknown action: {action}")
 

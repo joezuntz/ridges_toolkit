@@ -121,6 +121,10 @@ class LensCatalog(Catalog):
     columns = ["ra", "dec", "z", "weight"]
     optional_columns = ["z", "weight"]
 
+class LensCatalog3D(Catalog):
+    columns = ["x", "y", "z", "weight"]
+    optional_columns = ["weight"]
+
 
 class SourceCatalog(Catalog):
     columns = ["ra", "dec", "z", "g1", "g2", "weight"]
@@ -138,6 +142,14 @@ class RidgePointCatalog(Catalog):
 
     # TODO: Adapt function to trim around edges below
 
+class RidgePointCatalog3D(Catalog):
+    columns = ["x", "y", "z", "density"]
+
+    def apply_density_cut(self, percentile):
+        density_threshold = np.percentile(self.density, percentile)
+        mask = self.density >= density_threshold
+        for col, data in list(self.data.items()):
+            self.data[col] = data[mask]
 
 class RidgeSegmentCatalog(Catalog):
     columns = ["ra", "dec", "ridge_id"]
@@ -159,6 +171,25 @@ class RidgeSegmentCatalog(Catalog):
                 ra_chunk = np.radians(ra_chunk) % (2 * np.pi)
                 dec_chunk = np.radians(dec_chunk)
             yield label, ra_chunk, dec_chunk
+
+class RidgeSegmentCatalog3D(Catalog):
+    columns = ["x", "y", "z", "ridge_id"]
+
+    def iterate_ridges(self):
+        self.load()
+        # Ridges are (now) stored in order of ridge id,
+        # so we can just find wherever the ridge ID increases and take
+        # those chunks as the ridges.
+        change_points = np.where(np.diff(self.ridge_id) != 0)[0] + 1
+        boundaries = np.concatenate(([0], change_points, [len(self.ridge_id)]))
+        for i in range(len(boundaries) - 1):
+            start = boundaries[i]
+            end = boundaries[i + 1]
+            label = self.ridge_id[start]
+            x_chunk = self.x[start:end]
+            y_chunk = self.y[start:end]
+            z_chunk = self.z[start:end]
+            yield label, x_chunk, y_chunk, z_chunk
 
 
 

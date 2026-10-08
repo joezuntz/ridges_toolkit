@@ -1,11 +1,11 @@
 global:
-    catalog_dir: ./example
-    ridge_dir: ./example
-    segment_dir: ./example
-    plot_dir: ./example
-    shear_dir: ./example
+    catalog_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
+    ridge_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
+    segment_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
+    plot_dir: /cosmos_storage/home/iratilizaso/lightcones/ridge_example
+    shear_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
     lens_bins: [0]
-    source_bins: [0]
+    source_bins: [0,1,2,3]
 
 # You can find complete listings of the parameters
 # available for each of these sections in the
@@ -24,13 +24,14 @@ simulate:
     h: 0.7
 
 dredge:
-    seed: 888
+    seed: 1
     num_ridge_points: 1000000
-    shift_180: true
+    shift_180: false
     tree_nside: 128
+    convergence: 0.01 #to converge to smoother ridges
 
 segment:
-    density_percentile: 0.0
+    density_percentile: 20.0 #throws away
     mst_neighbours: 10
     do_spline: false
     n_spline_points: 100
@@ -45,4 +46,4 @@ shear:
     num_bins: 20
     min_distance_arcmin: 1.0
     max_distance_arcmin: 60.0
-    nside_coverage: 256
+    nside_coverage: 1024
