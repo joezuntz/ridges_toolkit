@@ -1,6 +1,12 @@
 # Fiducials and priors file
 config_data: 'emu/config_files/config_data.yaml'
 
+# Origin of ridge signal data (simulations=False, observations=True)
+observational_data: True
+#    if True: path to folder containing ridges files (shear_lensX_sourceY.txt), 
+#    if False: None (simulated data)
+path_data: 'desy3_ridges/'
+
 # Scale cuts configuration
 scale_cuts: 
     type: 'theta'
