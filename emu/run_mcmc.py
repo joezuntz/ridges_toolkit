@@ -21,7 +21,7 @@ Like = None
 def get_likelihood():
     global Like
     if Like is None:
-        Like = likelihood.Likelihood("emu/config_files/config_data.yaml")
+        Like = likelihood.Likelihood("emu/config_files/config.yaml")
     return Like
 
 
@@ -30,7 +30,7 @@ def get_log_likelihood(params):
     param_dic = dict(like.fixed_params)
     param_dic.update(params)
 
-    loglike = like.compute_diag_likelihood(param_dic)
+    loglike = like.compute_full_likelihood(param_dic)
     return loglike if np.isfinite(loglike) else -np.inf
 
 
