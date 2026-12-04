@@ -1,9 +1,9 @@
 global:
-    catalog_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
-    ridge_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
-    segment_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
+    catalog_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/ridge_3d
+    ridge_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/ridge_3d
+    segment_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/ridge_3d
     plot_dir: /cosmos_storage/home/iratilizaso/lightcones/ridge_example
-    shear_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/p1e6_conv0.01_den20
+    shear_dir: /cosmos_storage/home/iratilizaso/lightcones/ridges_3d/ridge_3d
     lens_bins: [0]
     source_bins: [0,1,2,3]
 
@@ -24,11 +24,11 @@ simulate:
     h: 0.7
 
 dredge:
-    seed: 1
-    num_ridge_points: 1000000
+    seed: 4
+    num_ridge_points: 10000
     shift_180: false
     tree_nside: 128
-    convergence: 0.01 #to converge to smoother ridges
+    convergence: 0.03 #to converge to smoother ridges
 
 segment:
     density_percentile: 20.0 #throws away
