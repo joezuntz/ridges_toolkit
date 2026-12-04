@@ -308,7 +308,7 @@ def local_inv_cov(point, coordinates, bandwidth):
 
     # This is an extra term that is not in the paper
     grad = -mean1(weights * mu.T)
-    inv_cov = -H / weight_average + (grad @ grad) / weight_average**2
+    inv_cov = -H / weight_average + np.outer(grad, grad) / weight_average**2
 
     return inv_cov, 0
 
