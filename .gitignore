@@ -14,3 +14,4 @@ test_rerun
 v1-shear
 v2-shear
 fiducial-shear-noisy/
+*/__pycache__
